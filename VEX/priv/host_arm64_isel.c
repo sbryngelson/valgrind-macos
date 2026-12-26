@@ -433,6 +433,31 @@ void set_FPCR_rounding_mode ( ISelEnv* env, IRExpr* mode )
    addInstr(env, ARM64Instr_FPCR(True/*toFPCR*/, t3));
 }
 
+/* Set the FP rounding mode back to the default (to nearest), if this
+   block may have changed it.
+
+   Invariant: the FPCR holds the default rounding mode at the start and
+   at the exits of every block, and when a helper function is called.
+   Without it, a single FRINTM (floor) in the guest leaves the host in
+   the -infinity rounding mode, and all the helpers which do
+   floating-point arithmetic are then silently wrong.
+
+   Does not change the condition flags. */
+static
+void restore_FPCR_default_rounding_mode ( ISelEnv* env )
+{
+   IRExpr* rm = env->previous_rm;
+   if (rm == NULL)
+      return;
+   env->previous_rm = NULL;
+   if (rm->tag == Iex_Const && rm->Iex.Const.con->tag == Ico_U32
+       && rm->Iex.Const.con->Ico.U32 == Irrm_NEAREST)
+      return;
+   HReg zero = newVRegI(env);
+   addInstr(env, ARM64Instr_Imm64(zero, 0));
+   addInstr(env, ARM64Instr_FPCR(True/*toFPCR*/, zero));
+}
+
 
 /*---------------------------------------------------------*/
 /*--- ISEL: Function call helpers                       ---*/
@@ -768,6 +793,8 @@ Bool doHelperCall ( /*OUT*/UInt*   stackAdjustAfterCall,
       allocation, to know what regs the call reads.) */
 
    target = (Addr)cee->addr;
+   /* The arguments may have been computed with another rounding mode. */
+   restore_FPCR_default_rounding_mode(env);
    addInstr(env, ARM64Instr_Call( cc, target, nextArgReg, *retloc ));
 
    return True; /* success */
@@ -4508,6 +4535,7 @@ static void iselStmt ( ISelEnv* env, IRStmt* stmt )
 
       ARM64CondCode cc 
          = iselCondCode_C(env, stmt->Ist.Exit.guard);
+      restore_FPCR_default_rounding_mode(env);
       ARM64AMode* amPC
          = mk_baseblock_64bit_access_amode(stmt->Ist.Exit.offsIP);
 
@@ -4581,6 +4609,8 @@ static void iselNext ( ISelEnv* env,
       ppIRJumpKind(jk);
       vex_printf( "\n");
    }
+
+   restore_FPCR_default_rounding_mode(env);
 
    /* Case: boring transfer to known address */
    if (next->tag == Iex_Const) {
