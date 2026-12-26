@@ -1668,6 +1668,11 @@ void VG_(redir_initialise) ( void )
    }
 
 #  elif defined(VGP_arm64_darwin)
+   /* Hide the CPU features which VEX does not decode. Accelerate uses this
+      function to select its SME code. */
+   add_hardwired_spec("libsystem_kernel.dylib", "_get_cpu_capabilities",
+                      (Addr)&VG_(arm64_darwin_REDIR_FOR_get_cpu_capabilities),
+                      NULL);
    /* If we're using memcheck, use these intercepts right from
       the start, otherwise dyld makes a lot of noise. */
    if (0==VG_(strcmp)("Memcheck", VG_(details).name)) {

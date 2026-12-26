@@ -301,6 +301,24 @@ const HChar* name_of_sched_event ( UInt event )
 }
 
 /* Allocate a completely empty ThreadState record. */
+#if defined(VGO_darwin)
+/* The kernel can add a thread to the pthread workqueue at any time, so also when
+   the process is exiting, after its threads have been marked. Such a thread must
+   exit as well: otherwise it waits forever for a work item, and the last thread,
+   which shuts down valgrind, never comes. */
+static VgSchedReturnCode ending_exitreason = VgSrc_None;
+static Int               ending_code       = 0;
+
+void VG_(process_is_ending) ( VgSchedReturnCode src, Int code )
+{
+   vg_assert(src == VgSrc_ExitProcess || src == VgSrc_FatalSig);
+   if (ending_exitreason == VgSrc_None) {
+      ending_exitreason = src;
+      ending_code       = code;
+   }
+}
+#endif
+
 ThreadId VG_(alloc_ThreadState) ( void )
 {
    Int i;
@@ -308,6 +326,15 @@ ThreadId VG_(alloc_ThreadState) ( void )
       if (VG_(threads)[i].status == VgTs_Empty) {
          VG_(threads)[i].status = VgTs_Init;
          VG_(threads)[i].exitreason = VgSrc_None;
+#        if defined(VGO_darwin)
+         if (ending_exitreason != VgSrc_None) {
+            VG_(threads)[i].exitreason = ending_exitreason;
+            if (ending_exitreason == VgSrc_FatalSig)
+               VG_(threads)[i].os_state.fatalsig = ending_code;
+            else
+               VG_(threads)[i].os_state.exitcode = ending_code;
+         }
+#        endif
          if (VG_(threads)[i].thread_name)
             VG_(free)(VG_(threads)[i].thread_name);
          VG_(threads)[i].thread_name = NULL;
@@ -1814,6 +1841,11 @@ void VG_(nuke_all_threads_except) ( ThreadId me, VgSchedReturnCode src )
    ThreadId tid;
 
    vg_assert(VG_(is_running_thread)(me));
+
+#  if defined(VGO_darwin)
+   if (src == VgSrc_FatalSig)
+      VG_(process_is_ending)(src, VKI_SIGKILL);
+#  endif
 
    for (tid = 1; tid < VG_N_THREADS; tid++) {
       if (tid == me

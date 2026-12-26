@@ -2598,6 +2598,8 @@ PRE(exit)
    PRINT("darwin exit( %ld )", SARG1);
    PRE_REG_READ1(void, "exit", int, status);
 
+   VG_(process_is_ending)(VgSrc_ExitProcess, ARG1);
+
    /* A little complex; find all the threads with the same threadgroup
       as this one (including this one), and mark them to exit */
    for (t = 1; t < VG_N_THREADS; t++) {
@@ -4849,6 +4851,84 @@ POST(mmap)
 }
 
 
+#if defined(VGA_arm64)
+/* The CPU features which VEX does not decode are hidden from the client, so that
+   the libraries which select their code at runtime use the instructions which
+   are supported: SME in particular, used by Accelerate. The sysctls of these
+   features do not exist (ENOENT), as on a macOS which does not know them. */
+static Bool is_hidden_cpu_feature ( const HChar* name, SizeT len )
+{
+   static const HChar prefix[] = "hw.optional.arm.";
+   static const HChar* const hidden[] = {
+      "FEAT_SME*", "SME_*", "sme_*", "FEAT_FHM", "FEAT_SHA3", "FEAT_FCMA",
+      "FEAT_FRINTTS", "FEAT_FlagM", "FEAT_FlagM2", "FEAT_BF16", "FEAT_EBF16",
+      "FEAT_I8MM", "FEAT_WFxT", "FEAT_AFP", "FEAT_RPRES", "FEAT_CSSC",
+      "FEAT_HBC", "FEAT_ECV", "FEAT_FP8*", "FEAT_LUT", "FEAT_FAMINMAX",
+      "FEAT_FPMR", "FEAT_MTE*", "FEAT_PAuth_LR", "FEAT_CPA*", "FEAT_SVE*"
+   };
+   static const HChar* const hidden_old_names[] = {
+      "hw.optional.armv8_2_fhm", "hw.optional.armv8_2_sha3",
+      "hw.optional.armv8_3_compnum", "hw.optional.amx_version"
+   };
+   HChar buf[64];
+   UInt  i;
+   if (name == NULL || len == 0 || len >= sizeof(buf)
+       || !ML_(safe_to_deref)(name, len))
+      return False;
+   VG_(memcpy)(buf, name, len);
+   buf[len] = 0;   /* the length may exclude the terminating zero */
+   for (i = 0; i < sizeof(hidden_old_names)/sizeof(hidden_old_names[0]); i++)
+      if (VG_STREQ(buf, hidden_old_names[i])) return True;
+   if (VG_(strncmp)(buf, prefix, sizeof(prefix)-1) != 0)
+      return False;
+   for (i = 0; i < sizeof(hidden)/sizeof(hidden[0]); i++) {
+      const HChar* feature = buf + sizeof(prefix)-1;
+      SizeT        n       = VG_(strlen)(hidden[i]);
+      if (hidden[i][n-1] == '*'
+             ? VG_(strncmp)(hidden[i], feature, n-1) == 0
+             : VG_STREQ(hidden[i], feature))
+         return True;
+   }
+   return False;
+}
+
+/* hw.optional.arm.caps is a bit set of the same features, see
+   arm/cpu_capabilities_public.h: the bits to clear. */
+static void hide_cpu_features_in_caps ( UChar* caps, SizeT len )
+{
+   static const UChar hidden_bits[] = {
+      0, 1, 2, 4, 14, 17, 24, 25, 26, 27, 28, 29, /* FlagM .. AFP */
+      40, 41, 42, 43, 44, 45, 46, 47, 48,         /* FEAT_SME* */
+      52, 53, 54, 55, 56, 57,                     /* SME_* */
+      60, 61, 62, 63, 64, 65, 67, 69, 70, 71, 72, /* MTE*, HBC, EBF16, CSSC */
+      74, 75, 76, 77, 78, 79, 80, 81, 91          /* FP8 .. SVE_B16B16 */
+   };
+   UInt i;
+   for (i = 0; i < sizeof(hidden_bits); i++)
+      if (hidden_bits[i] / 8 < len)
+         caps[hidden_bits[i] / 8] &= ~(1 << (hidden_bits[i] % 8));
+}
+
+/* The mib of hw.optional.arm.caps, known after its lookup by name. */
+static Int  caps_mib[4];
+static UInt caps_mib_len = 0;
+
+static Bool is_cpu_caps_name ( const HChar* name, SizeT len )
+{
+   static const HChar caps[] = "hw.optional.arm.caps";
+   return name != NULL && len >= sizeof(caps)-1 && len <= sizeof(caps)
+          && ML_(safe_to_deref)(name, len)
+          && VG_(strncmp)(name, caps, len) == 0;
+}
+
+/* mib {0, 3}: conversion of the name newp to a mib */
+static Bool is_sysctl_name2mib ( UWord name, UWord namelen )
+{
+   return name && namelen == 2
+          && ((Int*)name)[0] == 0 && ((Int*)name)[1] == 3;
+}
+#endif
+
 /* This function holds common elements of PRE(__sysctl) and
    PRE(sysctlbyname). */
 static void common_PRE_sysctl (
@@ -4949,6 +5029,14 @@ PRE(__sysctl)
         && ((Int*)name)[0] == VKI_CTL_KERN
         && ((Int*)name)[1] == vKI_KERN_USRSTACKXX;
 
+#if defined(VGA_arm64)
+   if (is_sysctl_name2mib(name, namelen)
+       && is_hidden_cpu_feature((const HChar*)newp, newlen)) {
+      SET_STATUS_Failure(VKI_ENOENT);
+      return;
+   }
+#endif
+
    common_PRE_sysctl( /*IMPLICIT ARGS*/tid,status,flags,/*!IMPLICIT_ARGS*/
                       is_kern_dot_userstack, oldp, oldlenp, newp, newlen );
 }
@@ -4966,6 +5054,23 @@ POST(__sysctl)
       if (oldp && oldlenp) {
          POST_MEM_WRITE(oldp, *(size_t*)oldlenp);
       }
+ #if defined(VGA_arm64)
+      if (SUCCESS && oldp && oldlenp) {
+         const Int* mib = (const Int*)ARG1;
+         SizeT      len = *(size_t*)oldlenp;
+         if (is_sysctl_name2mib(ARG1, ARG2)) {
+            if (is_cpu_caps_name((const HChar*)ARG5, ARG6)
+                && len <= sizeof(caps_mib)) {
+               VG_(memcpy)(caps_mib, (void*)oldp, len);
+               caps_mib_len = len / sizeof(Int);
+            }
+         } else if (caps_mib_len > 0 && ARG2 == caps_mib_len
+                    && VG_(memcmp)(mib, caps_mib,
+                                   caps_mib_len * sizeof(Int)) == 0) {
+            hide_cpu_features_in_caps((UChar*)oldp, len);
+         }
+      }
+#endif
    }
 }
 
@@ -10728,6 +10833,13 @@ PRE(sysctlbyname)
    Bool is_kern_dot_userstack
       = False;
 
+#if defined(VGA_arm64)
+   if (is_hidden_cpu_feature((const HChar*)name, namelen)) {
+      SET_STATUS_Failure(VKI_ENOENT);
+      return;
+   }
+#endif
+
    common_PRE_sysctl( /*IMPLICIT ARGS*/tid,status,flags,/*!IMPLICIT_ARGS*/
                       is_kern_dot_userstack, oldp, oldlenp, newp, newlen );
 }
@@ -10744,6 +10856,11 @@ POST(sysctlbyname)
       if (oldp && oldlenp) {
          POST_MEM_WRITE(oldp, *(size_t*)oldlenp);
       }
+ #if defined(VGA_arm64)
+      if (SUCCESS && oldp && oldlenp
+          && is_cpu_caps_name((const HChar*)ARG1, ARG2))
+         hide_cpu_features_in_caps((UChar*)oldp, *(size_t*)oldlenp);
+#endif
    }
 }
 

@@ -1426,6 +1426,23 @@ VG_(arm64_darwin_SUBST_FOR_sigreturn):
   svc 0x80
   UD2_4
 
+/* uint64_t _get_cpu_capabilities(void): the word of the commpage, without the
+   features which VEX does not decode (see also the sysctls in syswrap-darwin.c).
+   Only x0 is modified, as in the original function. */
+.global VG_(arm64_darwin_REDIR_FOR_get_cpu_capabilities)
+VG_(arm64_darwin_REDIR_FOR_get_cpu_capabilities):
+	movz	x0, 0xc010
+	movk	x0, 0xffff, lsl 16
+	movk	x0, 0xf, lsl 32
+	ldr	x0, [x0]
+	and	x0, x0, 0xe7ffffffffffffff	/* SME, SME2 */
+	and	x0, x0, 0xffffbfffffffffff	/* FRINTTS */
+	and	x0, x0, 0xfffffcffffffffff	/* FlagM, FlagM2 */
+	and	x0, x0, 0xfffffff8ffffffff	/* SHA3, FCMA, AFP */
+	and	x0, x0, 0xffffffffffffbfff	/* FHM */
+	and	x0, x0, 0xffffffff87ffffff	/* bits 27-30: AMX version, 0 without AMX */
+	ret
+
 .global VG_(arm64_darwin_REDIR_FOR_strlen)
 VG_(arm64_darwin_REDIR_FOR_strlen):
 	mov	x2, x0

@@ -153,6 +153,7 @@ extern UInt VG_(amd64_darwin_REDIR_FOR_arc4random)( void );
 
 #if defined(VGP_arm64_darwin)
 extern Addr  VG_(arm64_darwin_SUBST_FOR_sigreturn);
+extern ULong VG_(arm64_darwin_REDIR_FOR_get_cpu_capabilities)( void );
 extern SizeT VG_(arm64_darwin_REDIR_FOR_strlen)( void* );
 extern SizeT VG_(arm64_darwin_REDIR_FOR_strcmp)( void*, void* );
 extern SizeT VG_(arm64_darwin_REDIR_FOR_strncmp)( void*, void* );
