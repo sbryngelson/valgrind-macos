@@ -1842,19 +1842,20 @@ Bool VG_(machine_get_hwcaps)( void )
         after being set that is, is 2 though 17 inclusive. */
      vg_assert(vai.arm64_dMinLine_lg2_szB == 0);
      vg_assert(vai.arm64_iMinLine_lg2_szB == 0);
-     if (VG_MINIMAL_SETJMP(env_unsup_insn)) {
 #if defined(VGP_arm64_darwin)
-       vai.arm64_iMinLine_lg2_szB = VKI_MMU_I_CLINE;
+     /* Reading ctr_el0 raises SIGILL on macOS. Do not even try: in a process
+        started with posix_spawn by a program running under valgrind (as python3
+        does), the instruction never completes and no signal is delivered. */
+     vai.arm64_iMinLine_lg2_szB = VKI_MMU_I_CLINE;
 #else
-#error "Unsupported OS"
-#endif
-     } else {
+     {
        ULong ctr_el0;
        __asm__ __volatile__("mrs %0, ctr_el0" : "=r"(ctr_el0));
        vai.arm64_dMinLine_lg2_szB = ((ctr_el0 >> 16) & 0xF) + 2;
        vai.arm64_iMinLine_lg2_szB = ((ctr_el0 >>  0) & 0xF) + 2;
        vai.arm64_ctr_el0_allowed = True;
      }
+#endif
 
      VG_(convert_sigaction_fromK_to_toK)(&saved_sigill_act, &tmp_sigill_act);
      r = VG_(sigaction)(VKI_SIGILL, &tmp_sigill_act, NULL);

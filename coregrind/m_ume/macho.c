@@ -999,7 +999,14 @@ Int VG_(load_macho)(Int fd, const HChar *name, ExeInfo *info)
       return VKI_ENOEXEC;
    }
 
-   err = load_mach_file(fd, 0, sb.size, MH_EXECUTE, name, &load_info);
+   /* The name of the mappings is the name of the object for the suppressions, the
+      exclusions, ...: use the resolved absolute path, as the kernel does on Linux,
+      and not the path given on the command line. */
+   const HChar *resolved = NULL;
+   if (!VG_(resolve_filename)(fd, &resolved))
+      resolved = name;
+
+   err = load_mach_file(fd, 0, sb.size, MH_EXECUTE, resolved, &load_info);
    if (err) return VKI_ENOEXEC;
 
    // GrP fixme exe_base
