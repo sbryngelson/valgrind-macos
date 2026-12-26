@@ -235,6 +235,9 @@ system: <filename>&vg-docs-path;</filename>, or online:
             xmlns:xi="http://www.w3.org/2001/XInclude" />
 </refsect1>
 
+<xi:include href="../../verrou/docs/valgrind-manpage.xml"
+            xmlns:xi="http://www.w3.org/2001/XInclude" />
+
 <refsect1 id="see_also">
 <title>See Also</title>
 

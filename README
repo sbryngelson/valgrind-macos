@@ -1,3 +1,25 @@
+Specific instructions for Verrou
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+You are currently looking at a version of valgrind which has been patched to
+contain the verrou tool. Please look at specific instructions contained in the file:
+
+    verrou/README.md
+
+or the verrou github page:
+
+    https://github.com/edf-hpc/verrou
+
+
+For the very impatient, you should probably run the following commands:
+
+    ./autogen.sh
+    ./configure --enable-only64bit --prefix=PREFIX
+    make
+    make install
+    source PREFIX/env.sh
+
+
 Release notes for Valgrind
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 If you are building a binary package of Valgrind for distribution,

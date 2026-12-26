@@ -16,6 +16,8 @@ TOOLS = \
 		lackey \
 		none
 
+TOOLS += verrou
+
 EXP_TOOLS = \
 		exp-bbv
 

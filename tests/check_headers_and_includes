@@ -51,6 +51,7 @@ my %tool_dirs = (
     "dhat" => 1,
     "lackey" => 1,
     "none" => 1,
+    "verrou" => 1,
     "exp-bbv" => 1,
     "shared" => 1,
     );

@@ -18,7 +18,7 @@ AC_PREREQ(2.69)
 m4_define([v_major_ver], [3])
 m4_define([v_minor_ver], [29])
 m4_define([v_micro_ver], [0])
-m4_define([v_suffix_ver], [GIT-lbmacos])
+m4_define([v_suffix_ver], [GIT-lbmacos-verrou-dev])
 m4_define([v_rel_date], ["?? Apr 2027"])
 m4_define([v_version],
 	  m4_if(v_suffix_ver, [],
@@ -6286,6 +6286,10 @@ AC_MSG_RESULT([no])
 AM_CONDITIONAL(HAVE_SHA3, test x$ac_have_sha3 = xyes)
 CFLAGS=$safe_CFLAGS
 
+# Verrou
+m4_include(verrou/configure.ac)
+
+
 #----------------------------------------------------------------------------
 # Ok.  We're done checking.
 #----------------------------------------------------------------------------
@@ -6309,6 +6313,8 @@ AC_CONFIG_FILES([
    auxprogs/Makefile
    mpi/Makefile
    coregrind/Makefile
+   verrou/Makefile
+   verrou/tests/Makefile
    memcheck/Makefile
    memcheck/tests/Makefile
    memcheck/tests/common/Makefile
