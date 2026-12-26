@@ -1019,7 +1019,33 @@ int readchar (int single)
    /* No characters available in buf =>
       wait for some characters to arrive */
    remote_desc_pollfdread_activity.revents = 0;
+#if defined(VGO_darwin)
+   /* On macOS, poll does not return when the last writer of a FIFO closes it:
+      without a timeout the process hangs when vgdb disconnects. So check
+      regularly for an EOF, once the connection is established (before, an
+      EOF only means that vgdb has not opened the FIFO yet). */
+   while (True) {
+      ret = VG_(poll_no_eintr)(&remote_desc_pollfdread_activity, 1, 20);
+      if (sr_isError(ret) || sr_Res(ret) != 0)
+         break;
+      if (write_remote_desc != INVALID_DESCRIPTOR) {
+         bufcnt = VG_(read) (remote_desc, buf, single ? 1 : sizeof (buf));
+         if (bufcnt == 0) {
+            dlog (1, "readchar: Got EOF\n");
+            return -1;
+         }
+         if (bufcnt > 0) {
+            shared->seen_by_valgrind += bufcnt;
+            bufp = buf;
+            bufcnt--;
+            return *bufp++;
+         }
+         bufcnt = 0; /* nothing to read yet */
+      }
+   }
+#else
    ret = VG_(poll_no_eintr)(&remote_desc_pollfdread_activity, 1, -1);
+#endif
    if (sr_isError(ret) || sr_Res(ret) != 1) {
      if (sr_isError(ret)) {
         sr_extended_perror(ret, "readchar: poll error\n");

@@ -49,6 +49,9 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#if defined(VGO_darwin)
+#include <sys/sysctl.h>
+#endif
 
 #include "m_gdbserver/remote-utils-shared.h"
 
@@ -2048,8 +2051,42 @@ void standalone_send_commands(int pid,
 /* report to user the existence of a vgdb-able valgrind process
    with given pid.
    Note: this function does not use XERROR if an error is encountered
-   while producing the command line for pid, as this is not critical
-   and at least on MacOS, reading cmdline is not available. */
+   while producing the command line for pid, as this is not critical. */
+#if defined(VGO_darwin)
+/* No /proc on macOS: the arguments of the process are given by sysctl.
+   Layout of the buffer: argc, path of the executable, padding of zeros,
+   then the argc zero-terminated arguments. */
+static
+Bool print_darwin_cmdline(int pid, FILE *out)
+{
+   int mib[3] = { CTL_KERN, KERN_PROCARGS2, pid };
+   size_t size = 0;
+   if (sysctl(mib, 3, NULL, &size, NULL, 0) != 0 || size <= sizeof(int))
+      return False;
+   char *buf = malloc(size);
+   if (buf == NULL)
+      return False;
+   if (sysctl(mib, 3, buf, &size, NULL, 0) != 0 || size <= sizeof(int)) {
+      free(buf);
+      return False;
+   }
+   int argc;
+   memcpy(&argc, buf, sizeof(argc));
+   const char *p = buf + sizeof(argc);
+   const char *end = buf + size;
+   while (p < end && *p != 0) p++;
+   while (p < end && *p == 0) p++;
+   for (int i = 0; i < argc && p < end; i++) {
+      size_t len = strnlen(p, end - p);
+      fprintf(out, "%.*s ", (int)len, p);
+      p += len + 1;
+   }
+   fprintf(out, "\n");
+   free(buf);
+   return True;
+}
+#endif
+
 static
 void report_pid(int pid, Bool on_stdout)
 {
@@ -2059,6 +2096,13 @@ void report_pid(int pid, Bool on_stdout)
    FILE *out = on_stdout ? stdout : stderr;
 
    TSFPRINTF(out, "use --pid=%d for ", pid);
+
+#if defined(VGO_darwin)
+   if (!print_darwin_cmdline(pid, out))
+      fprintf(out, "(could not open process command line)\n");
+   fflush(out);
+   return;
+#endif
 
    sprintf(cmdline_file, "/proc/%d/cmdline", pid);
    fd = open(cmdline_file, O_RDONLY | O_CLOEXEC);

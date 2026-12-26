@@ -228,6 +228,15 @@ static HChar** setup_client_env ( HChar** origenv, const HChar* toolname)
    VG_(debugLog)(2, "initimg", "preload_string:\n");
    VG_(debugLog)(2, "initimg", "  \"%s\"\n", preload_string);
 
+   /* Change VYLD_ (mangled by launcher) back to DYLD_.  This must be done before
+      the merge of DYLD_INSERT_LIBRARIES below, otherwise the variable of the
+      user is not seen and the client gets two definitions of it. */
+   for (cpp = origenv; cpp && *cpp; cpp++) {
+      if (0 == VG_(strncmp)(*cpp, "VYLD_", 5)) {
+         (*cpp)[0] = 'D';
+      }
+   }
+
    /* Count the original size of the env */
    envc = 0;
    for (cpp = origenv; cpp && *cpp; cpp++) {
@@ -320,13 +329,6 @@ static HChar** setup_client_env ( HChar** origenv, const HChar* toolname)
         ret[i] = ret[i+1];
       envc--;
   }
-
-   /* Change VYLD_ to DYLD */
-   for (i = 0; i < envc; i++) {
-      if (0 == VG_(strncmp)(ret[i], "VYLD_", 5)) {
-         ret[i][0] = 'D';
-      }
-   }
 
    VG_(free)(preload_string);
    ret[envc] = NULL;
