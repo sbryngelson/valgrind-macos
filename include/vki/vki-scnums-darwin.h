@@ -229,6 +229,7 @@
 #define __NR_sched_yield  __NR_swtch  /* linux-alike name */
 #define __NR_syscall_thread_switch            VG_DARWIN_SYSCALL_CONSTRUCT_MACH(61)
 #define __NR_clock_sleep_trap                 VG_DARWIN_SYSCALL_CONSTRUCT_MACH(62)
+#define __NR_mach_vm_reclaim_update_kernel_accounting_trap VG_DARWIN_SYSCALL_CONSTRUCT_MACH(63)
 
 #if DARWIN_VERS >= DARWIN_10_12
 #define __NR_host_create_mach_voucher_trap    VG_DARWIN_SYSCALL_CONSTRUCT_MACH(70)
